@@ -17,6 +17,11 @@ updates:
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
+      # 互換性のある更新は 1 つの PR にまとめる（major は個別の PR のまま。react 系は先に上のグループに入る）
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: github-actions
     directory: /
