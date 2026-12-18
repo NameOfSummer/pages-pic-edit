@@ -17,10 +17,10 @@ permissions:
   contents: read
   pull-requests: write
 
-# 同じ PR で連続して動いた場合は、古い実行をキャンセルする
+# 同じ PR では 1 つずつ実行する（キャンセルされるとチェックが成功扱いにならないため、実行中のものは止めない）
 concurrency:
   group: ja-summary-${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # 要約コメントを見分けるための目印（他のコメントを上書きしないため）
@@ -39,7 +39,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # 要約は補助なので、失敗しても PR のチェックは成功扱いにする（job に付けると PR 上は失敗のまま表示される）
       - name: Gemini で日本語要約を作成する
+        id: summary
+        continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -98,11 +101,40 @@ jobs:
           } > comment.md
 
       - name: コメントを投稿または更新する
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          SUMMARY_OUTCOME: ${{ steps.summary.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # 要約に失敗したときは、代わりに失敗の理由をコメントする
+          # （エラー本文にはプロジェクト番号などが含まれうるので、コードとステータスだけを載せる）
+          if [ "$SUMMARY_OUTCOME" != "success" ]; then
+            REASON=$(jq -r '
+              if .error then
+                "Gemini API エラー: \(.error.code) \(.error.status)" +
+                ({
+                  "400": "（API キーまたはリクエスト内容の問題）",
+                  "401": "（API キーの問題）",
+                  "403": "（API キーまたは権限の問題）",
+                  "404": "（モデル名の問題）",
+                  "429": "（利用上限に到達）",
+                  "503": "（Gemini 側の混雑。一時的なもの）"
+                }[.error.code | tostring] // "")
+              else
+                "要約が空でした（finishReason: \(.candidates[0].finishReason // "不明")）"
+              end' response.json 2>/dev/null || true)
+            {
+              echo "$COMMENT_MARKER"
+              echo "## ⚠️ 日本語要約を作成できませんでした"
+              echo
+              echo "- 理由: ${REASON:-Gemini API から正常な応答がありませんでした（通信エラーやタイムアウトなど）}"
+              echo "- 詳細: [実行ログ]($RUN_URL)"
+            } > comment.md
+          fi
+
           # 目印つきの既存コメントがあれば上書きし、なければ新しく作成する
           # （PR が更新されるたびにコメントが増えないようにし、他の bot コメントは触らないため）
           COMMENT_ID=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
