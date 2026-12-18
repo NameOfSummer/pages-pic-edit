@@ -36,9 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # high 以上の脆弱性があるときだけ落とす（low / moderate は Dependabot で更新する）
+      # 本番依存に high 以上の脆弱性があるときだけ落とす（low / moderate と開発用依存は Dependabot で更新する）
       - name: Audit
-        run: npm audit --audit-level=high
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Lint
         run: npm run lint
