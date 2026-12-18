@@ -48,8 +48,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          # 本文が長すぎる場合に備えて先頭 30000 文字に切り詰める
-          BODY=$(printf '%s' "$PR_BODY" | head -c 30000)
+          # 本文が長すぎる場合に備えて先頭 100000 バイトに切り詰める（jq に渡せる引数 1 つの上限、約 131000 バイトに収める）
+          BODY=$(printf '%s' "$PR_BODY" | head -c 100000)
 
           PROMPT=$(cat <<EOF
           以下は Dependabot が作成した依存関係更新の PR です。
